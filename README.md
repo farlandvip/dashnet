@@ -1,44 +1,40 @@
-# React + Vite + Hono + Cloudflare Workers
+# DashNet — Cloudflare Preferred IP Dashboard
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cloudflare/templates/tree/main/vite-react-template)
+A full-stack **Preferred IP management dashboard** built with **React 19**, **TypeScript**, **Vite**, **Hono**, and **Cloudflare Workers**.
 
-This template provides a minimal setup for building a React application with TypeScript and Vite, designed to run on Cloudflare Workers. It features hot module replacement, ESLint integration, and the flexibility of Workers deployments.
+Migrated from the dashboard and preferred-IP subsystems of `docs/cf-worker.js`, DashNet focuses exclusively on preferred IP management, validation, generation, and edge diagnostics — **without any proxy protocol, tunneling, or subscription-conversion functionality**.
 
-![React + TypeScript + Vite + Cloudflare Workers](https://imagedelivery.net/wSMYJvS3Xw-n339CbDyDIA/fc7b4b62-442b-4769-641b-ad4422d74300/public)
+## Features
 
-<!-- dash-content-start -->
+- **Overview & Active Pool Resolver**: Toggle between **Random CIDR Library** and **Custom `ADD.txt`** modes, inspect the live resolved preferred IP pool (`GET /api/ips/resolved`), resolve IATA datacenter tags, and export as **TXT**, **CSV**, or **JSON**.
+- **Custom Preferred IP List (`ADD.txt`)**: Manage IPv4, IPv6, domains (with optional `*` wildcard expansion), and remote `https://` preferred IP API sources via either a structured table with quick-add or a raw `ADD.txt` editor. Includes deduplication, live validation, strict proxy-URI filtering, and browser **TXT/CSV** file import (CloudflareST compatible).
+- **Random IP Generator**: Generate non-duplicate IPv4 addresses from carrier-grouped Cloudflare CIDR blocks (`Auto`, `CF`, `CT`, `CU`, `CMCC`) with Cloudflare HTTPS port presets (`Random`, `443`, `2053`, `2083`, `2087`, `2096`, `8443`) or custom ports.
+- **Preferred IP API Validator**: Test and parse remote HTTP(S) text or CSV preferred IP feeds with UTF-8 / GB18030 decoding, timeout control, SSRF guardrails, and one-click import into `ADD.txt`.
+- **Edge & PoP Locations**: Inspect Cloudflare `request.cf` metadata (client IP, ASN, carrier detection, colo, city) and browse/search Cloudflare PoP datacenters (`speed.cloudflare.com/locations`).
+- **Configuration, KV Storage & Activity Logs**: Persists settings, `ADD.txt`, and operation logs in Cloudflare KV when bound (with transparent in-memory fallback for local development), plus optional `ADMIN` password authentication and dark/light theme support.
 
-🚀 Supercharge your web development with this powerful stack:
+## Documentation
 
-- [**React**](https://react.dev/) - A modern UI library for building interactive interfaces
-- [**Vite**](https://vite.dev/) - Lightning-fast build tooling and development server
-- [**Hono**](https://hono.dev/) - Ultralight, modern backend framework
-- [**Cloudflare Workers**](https://developers.cloudflare.com/workers/) - Edge computing platform for global deployment
+- [Migration & Architecture Plan](./docs/preferred-ip-dashboard-plan.md)
+- [Preferred IP Feature & API Reference](./docs/preferred-ip-features.md)
 
-### ✨ Key Features
+## Project Structure
 
-- 🔥 Hot Module Replacement (HMR) for rapid development
-- 📦 TypeScript support out of the box
-- 🛠️ ESLint configuration included
-- ⚡ Zero-config deployment to Cloudflare's global network
-- 🎯 API routes with Hono's elegant routing
-- 🔄 Full-stack development setup
-- 🔎 Built-in Observability to monitor your Worker
-
-Get started in minutes with local development or deploy directly via the Cloudflare dashboard. Perfect for building modern, performant web applications at the edge.
-
-<!-- dash-content-end -->
-
-## Getting Started
-
-To start a new project with this template, run:
-
-```bash
-npm create cloudflare@latest -- --template=cloudflare/templates/vite-react-template
+```text
+src/
+├── worker/
+│   ├── index.ts          # Hono API routes and auth middleware
+│   ├── preferred-ip.ts   # Carrier detection, CIDR random IP generation, parsing & API resolution
+│   ├── storage.ts        # Cloudflare KV persistence with in-memory fallback
+│   ├── auth.ts           # Optional cookie authentication (Web Crypto SHA-256)
+│   └── types.ts          # Worker TypeScript interfaces & bindings
+└── react-app/
+    ├── App.tsx           # Dashboard layout, navigation, theme, and state
+    ├── api.ts            # Typed frontend API client
+    ├── types.ts          # Shared frontend types
+    ├── index.css         # Dark/light theme design system
+    └── components/       # Overview, Custom IP, Random Generator, API Validator, Edge, Settings, Login
 ```
-
-A live deployment of this template is available at:
-[https://react-vite-template.templates.workers.dev](https://react-vite-template.templates.workers.dev)
 
 ## Development
 
@@ -48,43 +44,47 @@ Install dependencies:
 npm install
 ```
 
-Start the development server with:
+Start the local full-stack development server (Vite + Cloudflare Worker):
 
 ```bash
 npm run dev
 ```
 
-Your application will be available at [http://localhost:5173](http://localhost:5173).
+Open [http://localhost:5173](http://localhost:5173).
 
-## Production
+## Production & Deployment
 
-Build your project for production:
+Build and verify types:
 
 ```bash
+npm run lint
 npm run build
+npm run check
 ```
 
-Preview your build locally:
+Deploy to Cloudflare Workers:
 
 ```bash
-npm run preview
+npm run deploy
 ```
 
-Deploy your project to Cloudflare Workers:
+### Optional Cloudflare Bindings & Secrets
 
-```bash
-npm run build && npm run deploy
+To persist configuration, `ADD.txt`, and activity logs across Worker restarts, add a `KV` namespace binding in `wrangler.json`:
+
+```jsonc
+{
+	"kv_namespaces": [
+		{
+			"binding": "KV",
+			"id": "<your-kv-namespace-id>"
+		}
+	]
+}
 ```
 
-Monitor your workers:
+Optional environment variables / secrets (`wrangler secret put <NAME>`):
 
-```bash
-npx wrangler tail
-```
-
-## Additional Resources
-
-- [Cloudflare Workers Documentation](https://developers.cloudflare.com/workers/)
-- [Vite Documentation](https://vitejs.dev/guide/)
-- [React Documentation](https://reactjs.org/)
-- [Hono Documentation](https://hono.dev/)
+- `ADMIN`: Enables dashboard and API password protection.
+- `KEY`: Custom signing key for session cookies (used when `ADMIN` is set).
+- `OFF_LOG`: Set to `"true"` or `"1"` to disable activity logging.
