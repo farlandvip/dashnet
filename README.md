@@ -88,3 +88,7 @@ Optional environment variables / secrets (`wrangler secret put <NAME>`):
 - `ADMIN`: Enables dashboard and API password protection.
 - `KEY`: Custom signing key for session cookies (used when `ADMIN` is set).
 - `OFF_LOG`: Set to `"true"` or `"1"` to disable activity logging.
+
+## misc
+---
+
