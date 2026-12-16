@@ -194,6 +194,43 @@ export function SettingsLogsPanel({
 							}
 						/>
 					</div>
+
+					<div className="field">
+						<label htmlFor="cfg-lat-timeout">Latency Probe Timeout (ms)</label>
+						<input
+							id="cfg-lat-timeout"
+							type="number"
+							min={1000}
+							max={15000}
+							step={500}
+							className="input mono"
+							value={form.latencyTimeoutMs}
+							onChange={(e) =>
+								setForm((prev) => ({
+									...prev,
+									latencyTimeoutMs: Number(e.target.value) || 3000,
+								}))
+							}
+						/>
+					</div>
+
+					<div className="field">
+						<label htmlFor="cfg-lat-conc">Latency Test Concurrency</label>
+						<input
+							id="cfg-lat-conc"
+							type="number"
+							min={1}
+							max={32}
+							className="input mono"
+							value={form.latencyConcurrency}
+							onChange={(e) =>
+								setForm((prev) => ({
+									...prev,
+									latencyConcurrency: Number(e.target.value) || 8,
+								}))
+							}
+						/>
+					</div>
 				</div>
 
 				<div style={{ marginTop: 14, display: "flex", gap: 24, flexWrap: "wrap" }}>

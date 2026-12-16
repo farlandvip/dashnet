@@ -11,12 +11,14 @@ Migrated from the dashboard and preferred-IP subsystems of `docs/cf-worker.js`, 
 - **Random IP Generator**: Generate non-duplicate IPv4 addresses from carrier-grouped Cloudflare CIDR blocks (`Auto`, `CF`, `CT`, `CU`, `CMCC`) with Cloudflare HTTPS port presets (`Random`, `443`, `2053`, `2083`, `2087`, `2096`, `8443`) or custom ports.
 - **Preferred IP API Validator**: Test and parse remote HTTP(S) text or CSV preferred IP feeds with UTF-8 / GB18030 decoding, timeout control, SSRF guardrails, and one-click import into `ADD.txt`.
 - **Edge & PoP Locations**: Inspect Cloudflare `request.cf` metadata (client IP, ASN, carrier detection, colo, city) and browse/search Cloudflare PoP datacenters (`speed.cloudflare.com/locations`).
+- **Latency Testing**: Probe the active pool from two perspectives — browser user-view timing (domains over HTTPS, IP entries over HTTP twin ports in local dev) and Worker edge-view batch tests (`POST /api/latency/test`, ≤ 64 per call) — with tiered color badges, latency sorting, Top-N append to `ADD.txt`, and `xxms` write-back to `#remarks`.
 - **Configuration, KV Storage & Activity Logs**: Persists settings, `ADD.txt`, and operation logs in Cloudflare KV when bound (with transparent in-memory fallback for local development), plus optional `ADMIN` password authentication and dark/light theme support.
 
 ## Documentation
 
 - [Migration & Architecture Plan](./docs/preferred-ip-dashboard-plan.md)
 - [Preferred IP Feature & API Reference](./docs/preferred-ip-features.md)
+- [Latency Test Design & Implementation Plan](./docs/preferred-ip-latency-test-plan.md)
 
 ## Project Structure
 

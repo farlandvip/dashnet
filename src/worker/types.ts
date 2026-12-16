@@ -10,6 +10,8 @@ export interface PreferredIpConfig {
 	carrier: CarrierSetting;
 	defaultApiPort: number;
 	apiTimeoutMs: number;
+	latencyTimeoutMs: number;
+	latencyConcurrency: number;
 	deduplicate: boolean;
 	expandWildcards: boolean;
 	updatedAt: string;
@@ -68,6 +70,34 @@ export interface ApiValidationResult {
 	entries: ParsedIpEntry[];
 	lines: string[];
 	error?: string;
+}
+
+export interface LatencyProbeTarget {
+	address: string; // IPv4 / [IPv6] / domain (wildcards are rejected upstream)
+	port: number; // 1–65535
+}
+
+export interface LatencyProbeResult {
+	address: string;
+	port: number;
+	ok: boolean;
+	ms?: number; // rounded round-trip time on success
+	colo?: string; // edge view only, extracted from the cf-ray response header
+	httpStatus?: number; // edge view only
+	error?: string;
+}
+
+export interface LatencyBatchResponse {
+	startedAt: string;
+	perspective: "worker-edge";
+	timeoutMs: number;
+	concurrency: number;
+	stats: {
+		total: number;
+		ok: number;
+		failed: number;
+	};
+	results: LatencyProbeResult[];
 }
 
 export interface WorkerBindings extends Env {

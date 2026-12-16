@@ -46,10 +46,20 @@ DashNet migrates the **Preferred IP** dashboard capabilities from `docs/cf-worke
 - **Cloudflare PoP Locations Directory** (`GET /api/locations`): Fetches and caches `https://speed.cloudflare.com/locations` (1-hour cache with built-in fallback list) with region filtering and instant search by IATA code, city, or country.
 
 ### 1.6 Settings, Persistence & Activity Logs
-- **Full Configuration Controls**: Mode, carrier profile, random count, specified port, default API port, API timeout, deduplication toggle, wildcard expansion toggle, and one-click **Reset Defaults**.
+- **Full Configuration Controls**: Mode, carrier profile, random count, specified port, default API port, API timeout, latency probe timeout, latency test concurrency, deduplication toggle, wildcard expansion toggle, and one-click **Reset Defaults**.
 - **KV + Memory Persistence**: Uses Cloudflare `KV` automatically when bound (`preferred-ip-config.json`, `ADD.txt`, `preferred-ip-log.json`), and falls back transparently to in-memory storage in local development without KV bindings.
 - **Activity Logs**: Records configuration saves, resets, `ADD.txt` updates, random IP generations, API validations, and admin logins (`GET /api/logs`, `DELETE /api/logs`), disableable via `OFF_LOG=true`.
 - **Optional Admin Auth**: Protected automatically with HttpOnly session cookies when the `ADMIN` secret/env variable is configured; open by default when `ADMIN` is unset.
+
+### 1.7 Latency Testing
+- **Two Probe Perspectives**:
+  - **Browser (user view)** — pure client-side `no-cors` fetch timing: domain entries are probed over HTTPS (`https://<domain>:<port>/cdn-cgi/trace`); IP entries are probed over plain-HTTP twin ports and therefore only work when the dashboard itself is served over `http://` (local dev). On HTTPS deployments IP rows are shown as `n/a` with guidance toward local CloudflareST + CSV import.
+  - **Worker (edge view)** — batch probes via `POST /api/latency/test` measuring reachability, round-trip ms, and the serving datacenter (IATA colo extracted from the `cf-ray` response header). Clearly labeled as a Cloudflare-edge perspective that does not represent the visitor's network path.
+- **Certificate Finding (Phase 0)**: Cloudflare serves its default `cloudflare.com` certificate (no IP SANs) when the SNI is an IP literal, so direct HTTPS probes to IPs always fail certificate validation. TLS ports are therefore mirrored to their HTTP twins on the same anycast edge: `443→80`, `2053→2052`, `2083→2082`, `2087→2086`, `2096→2095`, `8443→8080`.
+- **Batch Controls**: configurable per-probe timeout (1000–15000ms, default 3000) and concurrency window (1–32, default 8), mid-run cancel, and session-cached results.
+- **Result Presentation**: tiered color badges (green < 100ms / yellow 100–299ms / orange ≥ 300ms / red failure with error tooltip), per-row copy of failures' reasons, sort pool by latency, and an IPv6 all-failed hint.
+- **Funnel Actions**: append the Top 5/10/20 lowest-latency entries to `ADD.txt`, or write results back into `#remarks` — `xxms` tokens are refreshed, never stacked.
+- **Activity Logs**: Worker batches record a `Latency_Test` entry; browser probes are client-side only and are not logged.
 
 ---
 
@@ -71,6 +81,7 @@ DashNet migrates the **Preferred IP** dashboard capabilities from `docs/cf-worke
 | `GET /api/ips/resolved` | Resolves the active preferred IP pool. Supports `?format=json\|txt\|csv` and `?carrier=cf\|ct\|cu\|cmcc`. |
 | `GET /api/cf` | Returns visitor `request.cf` edge info and identified carrier. |
 | `GET /api/locations` | Returns cached Cloudflare PoP locations list. |
+| `POST /api/latency/test` | Edge-view batch probe (`{ entries: [{ address, port }], timeoutMs?, concurrency? }`, max 64 per call). Returns per-entry `{ ok, ms, colo, httpStatus, error }` plus batch stats. Private/loopback hosts are rejected per entry. |
 | `GET /api/logs` | Returns recent dashboard operation logs (up to 200 entries). |
 | `DELETE /api/logs` | Clears stored activity logs. |
 

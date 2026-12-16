@@ -4,6 +4,7 @@ import {
 	isAuthEnabled,
 	isAuthenticated,
 } from "./auth";
+import { MAX_LATENCY_BATCH, runLatencyBatch } from "./latency";
 import {
 	FALLBACK_LOCATIONS,
 	extractEdgeInfo,
@@ -28,6 +29,8 @@ import {
 import type {
 	CarrierCode,
 	CloudflareLocation,
+	LatencyBatchResponse,
+	LatencyProbeTarget,
 	PreferredIpConfig,
 	WorkerBindings,
 } from "./types";
@@ -326,6 +329,76 @@ app.post("/api/ips/validate-api", async (c) => {
 	);
 
 	return c.json(result, result.success ? 200 : 422);
+});
+
+app.post("/api/latency/test", async (c) => {
+	const config = await readPreferredConfig(c.env);
+
+	let body: {
+		entries?: Array<{ address?: unknown; port?: unknown }>;
+		timeoutMs?: unknown;
+		concurrency?: unknown;
+	};
+	try {
+		body = (await c.req.json()) as typeof body;
+	} catch {
+		return c.json({ error: "Invalid JSON payload" }, 400);
+	}
+
+	const rawEntries = Array.isArray(body.entries) ? body.entries : [];
+	if (rawEntries.length === 0) {
+		return c.json({ error: "Missing required 'entries' array" }, 400);
+	}
+	if (rawEntries.length > MAX_LATENCY_BATCH) {
+		return c.json(
+			{
+				error: `Too many entries (${rawEntries.length}); split into batches of at most ${MAX_LATENCY_BATCH}`,
+			},
+			400,
+		);
+	}
+
+	const targets: LatencyProbeTarget[] = rawEntries.map((item) => {
+		const address = typeof item?.address === "string" ? item.address.trim() : "";
+		const portNumber = Number(item?.port);
+		return {
+			address,
+			port:
+				Number.isFinite(portNumber) && portNumber >= 1 && portNumber <= 65535
+					? Math.round(portNumber)
+					: config.defaultApiPort,
+		};
+	});
+
+	const timeoutMs =
+		typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs)
+			? Math.max(1000, Math.min(15000, Math.round(body.timeoutMs)))
+			: config.latencyTimeoutMs;
+	const concurrency =
+		typeof body.concurrency === "number" && Number.isFinite(body.concurrency)
+			? Math.max(1, Math.min(32, Math.round(body.concurrency)))
+			: config.latencyConcurrency;
+
+	const started = performance.now();
+	const batch = await runLatencyBatch(targets, { timeoutMs, concurrency });
+
+	const edge = extractEdgeInfo(c.req.raw);
+	await appendActivityLog(
+		c.env,
+		c.req.raw,
+		edge,
+		"Latency_Test",
+		`edge view · ok ${batch.stats.ok}/${batch.stats.total} · ${Math.round(performance.now() - started)}ms · timeout ${timeoutMs}`,
+	);
+
+	return c.json({
+		startedAt: new Date().toISOString(),
+		perspective: "worker-edge",
+		timeoutMs,
+		concurrency,
+		stats: batch.stats,
+		results: batch.results,
+	} satisfies LatencyBatchResponse);
 });
 
 app.get("/api/ips/resolved", async (c) => {

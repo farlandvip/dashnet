@@ -17,6 +17,8 @@ export const DEFAULT_CONFIG: PreferredIpConfig = {
 	carrier: "auto",
 	defaultApiPort: 443,
 	apiTimeoutMs: 3000,
+	latencyTimeoutMs: 3000,
+	latencyConcurrency: 8,
 	deduplicate: true,
 	expandWildcards: true,
 	updatedAt: new Date(0).toISOString(),
@@ -483,7 +485,7 @@ export function generateRandomPreferredIps(options: {
 	};
 }
 
-function isDisallowedHost(hostname: string): boolean {
+export function isDisallowedHost(hostname: string): boolean {
 	const lower = hostname.toLowerCase().replace(/^\[|\]$/g, "");
 	if (
 		lower === "localhost" ||
@@ -924,6 +926,17 @@ export function sanitizeConfig(
 			? Math.max(1000, Math.min(15000, Math.round(input.apiTimeoutMs)))
 			: base.apiTimeoutMs;
 
+	const latencyTimeoutMs =
+		typeof input.latencyTimeoutMs === "number" && Number.isFinite(input.latencyTimeoutMs)
+			? Math.max(1000, Math.min(15000, Math.round(input.latencyTimeoutMs)))
+			: base.latencyTimeoutMs;
+
+	const latencyConcurrency =
+		typeof input.latencyConcurrency === "number" &&
+		Number.isFinite(input.latencyConcurrency)
+			? Math.max(1, Math.min(32, Math.round(input.latencyConcurrency)))
+			: base.latencyConcurrency;
+
 	return {
 		mode,
 		randomCount,
@@ -931,6 +944,8 @@ export function sanitizeConfig(
 		carrier,
 		defaultApiPort,
 		apiTimeoutMs,
+		latencyTimeoutMs,
+		latencyConcurrency,
 		deduplicate:
 			typeof input.deduplicate === "boolean"
 				? input.deduplicate

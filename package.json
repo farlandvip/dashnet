@@ -42,5 +42,9 @@
 		"lint": "eslint .",
 		"preview": "npm run build && vite preview"
 	},
-	"type": "module"
+	"type": "module",
+	"allowScripts": {
+		"workerd@1.20260921.1": true,
+		"esbuild@0.28.2": true
+	}
 }

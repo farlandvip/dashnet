@@ -4,6 +4,7 @@ import type {
 	ConfigResponse,
 	CustomIpsResponse,
 	EdgeInfo,
+	LatencyBatchResponse,
 	LocationsResponse,
 	LogsResponse,
 	PreferredIpConfig,
@@ -99,6 +100,16 @@ export const api = {
 	},
 
 	getEdgeInfo: () => requestJson<EdgeInfo>("/api/cf"),
+
+	runWorkerLatencyTest: (params: {
+		entries: Array<{ address: string; port?: number }>;
+		timeoutMs?: number;
+		concurrency?: number;
+	}) =>
+		requestJson<LatencyBatchResponse>("/api/latency/test", {
+			method: "POST",
+			body: JSON.stringify(params),
+		}),
 
 	getLocations: () => requestJson<LocationsResponse>("/api/locations"),
 

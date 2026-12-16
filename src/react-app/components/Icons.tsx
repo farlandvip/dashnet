@@ -137,3 +137,29 @@ export function ShieldIcon(props: IconProps) {
 		</svg>
 	);
 }
+
+export function BoltIcon(props: IconProps) {
+	return (
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+			<path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z" />
+		</svg>
+	);
+}
+
+export function StopIcon(props: IconProps) {
+	return (
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+			<rect x="6" y="6" width="12" height="12" rx="2" />
+		</svg>
+	);
+}
+
+export function GlobeProbeIcon(props: IconProps) {
+	return (
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+			<circle cx="12" cy="12" r="9" />
+			<path d="M3 12h18M12 3a14.5 14.5 0 0 1 0 18M12 3a14.5 14.5 0 0 0 0 18" />
+			<circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+		</svg>
+	);
+}

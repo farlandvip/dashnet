@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import {
+	applyLatencyRemarkToRaw,
+	BROWSER_RUN_LIMIT,
+	EDGE_BATCH_LIMIT,
+	latencyKey,
+	planBrowserProbe,
+	runBrowserLatencyQueue,
+} from "./latency";
 import { ApiValidatorPanel } from "./components/ApiValidatorPanel";
 import { CustomIpPanel } from "./components/CustomIpPanel";
 import { EdgeLocationsPanel } from "./components/EdgeLocationsPanel";
@@ -23,7 +31,11 @@ import type {
 	CloudflareLocation,
 	CustomIpsResponse,
 	EdgeInfo,
+	LatencyProbeResult,
+	LatencyRecord,
+	LatencyRunState,
 	NavTab,
+	ParsedIpEntry,
 	PreferredIpConfig,
 	ResolvedPoolResponse,
 	StorageMode,
@@ -89,6 +101,13 @@ export function App() {
 	const [loadingLogs, setLoadingLogs] = useState(false);
 	const [savingConfig, setSavingConfig] = useState(false);
 	const [savingIps, setSavingIps] = useState(false);
+
+	// Latency testing state (browser user-view + worker edge-view)
+	const [latencyResults, setLatencyResults] = useState<Map<string, LatencyRecord>>(
+		() => new Map(),
+	);
+	const [latencyRun, setLatencyRun] = useState<LatencyRunState | null>(null);
+	const latencyAbortRef = useRef<AbortController | null>(null);
 
 	const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -251,6 +270,141 @@ export function App() {
 
 	const handleReplaceCustom = async (lines: string[]) => {
 		await handleSaveCustomIps(lines.join("\n"));
+	};
+
+	// —— Latency testing ——
+
+	const recordLatencyResult = useCallback(
+		(perspective: "browser" | "edge", result: LatencyProbeResult) => {
+			setLatencyResults((prev) => {
+				const key = latencyKey(result.address, result.port);
+				const record: LatencyRecord = prev.get(key) ?? {};
+				const warm =
+					(perspective === "browser" ? record.browser : record.edge) != null;
+				const next = new Map(prev);
+				if (perspective === "browser") {
+					next.set(key, {
+						...record,
+						browser: { ...result, testedAt: Date.now(), warm },
+					});
+				} else {
+					next.set(key, {
+						...record,
+						edge: { ...result, testedAt: Date.now(), warm },
+					});
+				}
+				return next;
+			});
+		},
+		[],
+	);
+
+	const runLatencyFromBrowser = useCallback(
+		async (entries: ParsedIpEntry[]) => {
+			if (latencyRun) return;
+			const targets = entries
+				.filter((e) => e.kind !== "api")
+				.slice(0, BROWSER_RUN_LIMIT);
+			if (targets.length === 0) return;
+
+			const plans = targets.map((e) => planBrowserProbe(e.address, e.port));
+			const controller = new AbortController();
+			latencyAbortRef.current = controller;
+			setLatencyRun({ perspective: "browser", done: 0, total: plans.length });
+			try {
+				await runBrowserLatencyQueue(plans, {
+					timeoutMs: config?.latencyTimeoutMs ?? 3000,
+					concurrency: config?.latencyConcurrency ?? 8,
+					signal: controller.signal,
+					onProgress: (done, total) =>
+						setLatencyRun({ perspective: "browser", done, total }),
+					onResult: (result) => recordLatencyResult("browser", result),
+				});
+			} finally {
+				setLatencyRun(null);
+				latencyAbortRef.current = null;
+			}
+		},
+		[config, latencyRun, recordLatencyResult],
+	);
+
+	const runLatencyFromEdge = useCallback(
+		async (entries: ParsedIpEntry[]) => {
+			if (latencyRun) return;
+			const targets = entries
+				.filter((e) => e.kind !== "api")
+				.slice(0, BROWSER_RUN_LIMIT);
+			if (targets.length === 0) return;
+
+			const controller = new AbortController();
+			latencyAbortRef.current = controller;
+			setLatencyRun({ perspective: "edge", done: 0, total: targets.length });
+			try {
+				const chunks: ParsedIpEntry[][] = [];
+				for (let i = 0; i < targets.length; i += EDGE_BATCH_LIMIT) {
+					chunks.push(targets.slice(i, i + EDGE_BATCH_LIMIT));
+				}
+				let done = 0;
+				for (const chunk of chunks) {
+					if (controller.signal.aborted) break;
+					const res = await api.runWorkerLatencyTest({
+						entries: chunk.map((e) => ({ address: e.address, port: e.port ?? 443 })),
+						timeoutMs: config?.latencyTimeoutMs,
+						concurrency: config?.latencyConcurrency,
+					});
+					for (const result of res.results) {
+						recordLatencyResult("edge", result);
+					}
+					done += chunk.length;
+					setLatencyRun({ perspective: "edge", done, total: targets.length });
+				}
+			} catch (err) {
+				notify(
+					err instanceof Error ? err.message : "Edge-view latency test failed",
+					"error",
+				);
+			} finally {
+				setLatencyRun(null);
+				latencyAbortRef.current = null;
+			}
+		},
+		[config, latencyRun, notify, recordLatencyResult],
+	);
+
+	const cancelLatency = useCallback(() => {
+		latencyAbortRef.current?.abort();
+	}, []);
+
+	const clearLatencyResults = useCallback(() => {
+		setLatencyResults(new Map());
+	}, []);
+
+	const handleWriteBackLatency = async () => {
+		const updates = new Map<string, number>();
+		for (const [key, record] of latencyResults) {
+			const probe = record.browser?.ok
+				? record.browser
+				: record.edge?.ok
+					? record.edge
+					: null;
+			if (probe && typeof probe.ms === "number") {
+				updates.set(key, probe.ms);
+			}
+		}
+		if (updates.size === 0) {
+			notify("No successful latency results to write back yet", "info");
+			return;
+		}
+		const { raw: nextRaw, updated } = applyLatencyRemarkToRaw(customIps.raw, updates);
+		if (updated === 0) {
+			notify(
+				"No ADD.txt lines matched the current latency results (random-pool entries are not persisted)",
+				"info",
+			);
+			return;
+		}
+		await handleSaveCustomIps(nextRaw);
+		notify(`Refreshed latency remarks on ${updated} ADD.txt line(s)`, "success");
 	};
 
 	const handleClearLogs = async () => {
@@ -459,8 +613,16 @@ export function App() {
 									locationsByIata={locationsByIata}
 									loadingResolved={loadingResolved}
 									savingConfig={savingConfig}
+									latencyResults={latencyResults}
+									latencyRun={latencyRun}
 									onUpdateConfig={handleUpdateConfig}
 									onRefreshResolved={refreshResolved}
+									onRunBrowserLatency={runLatencyFromBrowser}
+									onRunEdgeLatency={runLatencyFromEdge}
+									onCancelLatency={cancelLatency}
+									onClearLatency={clearLatencyResults}
+									onWriteBackLatency={handleWriteBackLatency}
+									onAppendToCustom={handleAppendLinesToCustom}
 									onNotify={notify}
 								/>
 							)}
@@ -469,7 +631,12 @@ export function App() {
 								<CustomIpPanel
 									data={customIps}
 									saving={savingIps}
+									latencyResults={latencyResults}
+									latencyRun={latencyRun}
 									onSaveRaw={handleSaveCustomIps}
+									onRunBrowserLatency={runLatencyFromBrowser}
+									onCancelLatency={cancelLatency}
+									onClearLatency={clearLatencyResults}
 									onNotify={notify}
 								/>
 							)}

@@ -1,18 +1,41 @@
 import { type ChangeEvent, type FormEvent, useMemo, useRef, useState } from "react";
-import type { CustomIpsResponse, IpEntryKind } from "../types";
-import { CopyIcon, PlusIcon, TrashIcon, UploadIcon } from "./Icons";
+import { latencyKey, planBrowserProbe } from "../latency";
+import type {
+	CustomIpsResponse,
+	IpEntryKind,
+	LatencyRecord,
+	LatencyRunState,
+	ParsedIpEntry,
+} from "../types";
+import { BoltIcon, CopyIcon, PlusIcon, StopIcon, TrashIcon, UploadIcon } from "./Icons";
 
 interface CustomIpPanelProps {
 	data: CustomIpsResponse;
 	saving: boolean;
+	latencyResults: Map<string, LatencyRecord>;
+	latencyRun: LatencyRunState | null;
 	onSaveRaw: (raw: string) => Promise<void>;
+	onRunBrowserLatency: (entries: ParsedIpEntry[]) => Promise<void>;
+	onCancelLatency: () => void;
+	onClearLatency: () => void;
 	onNotify: (msg: string, type?: "success" | "error" | "info") => void;
+}
+
+function latencyTier(ms: number): string {
+	if (ms < 100) return "lat-good";
+	if (ms < 300) return "lat-mid";
+	return "lat-slow";
 }
 
 export function CustomIpPanel({
 	data,
 	saving,
+	latencyResults,
+	latencyRun,
 	onSaveRaw,
+	onRunBrowserLatency,
+	onCancelLatency,
+	onClearLatency,
 	onNotify,
 }: CustomIpPanelProps) {
 	const [viewMode, setViewMode] = useState<"table" | "raw">("table");
@@ -44,6 +67,20 @@ export function CustomIpPanel({
 				);
 			});
 	}, [data.entries, search, kindFilter]);
+
+	const probeableEntries = useMemo(
+		() =>
+			filteredEntries
+				.map(({ entry }) => entry)
+				.filter((entry) => entry.valid && entry.kind !== "api"),
+		[filteredEntries],
+	);
+
+	const hasAnyLatencyResult = latencyResults.size > 0;
+	const progressPct =
+		latencyRun && latencyRun.total > 0
+			? Math.round((latencyRun.done / latencyRun.total) * 100)
+			: 0;
 
 	const handleQuickAdd = async (e: FormEvent) => {
 		e.preventDefault();
@@ -162,6 +199,53 @@ export function CustomIpPanel({
 		} catch {
 			onNotify("Failed to read file", "error");
 		}
+	};
+
+	const renderLatencyCell = (entry: ParsedIpEntry) => {
+		if (!entry.valid || entry.kind === "api" || entry.kind === "invalid") {
+			return (
+				<td className="mono" style={{ color: "var(--text-muted)" }}>
+					—
+				</td>
+			);
+		}
+		const browser = latencyResults.get(latencyKey(entry.address, entry.port))?.browser;
+		if (!browser) {
+			const plan = planBrowserProbe(entry.address, entry.port);
+			if (plan.testable) {
+				return (
+					<td className="mono" style={{ color: "var(--text-muted)" }}>
+						—
+					</td>
+				);
+			}
+			return (
+				<td>
+					<span className="lat-badge lat-na" title={plan.reason}>
+						n/a
+					</span>
+				</td>
+			);
+		}
+		if (browser.ok && browser.ms != null) {
+			return (
+				<td>
+					<span
+						className={`lat-badge ${latencyTier(browser.ms)}`}
+						title={browser.warm ? "Warm re-test — browser connection reuse makes this number optimistic; the first result is the honest one" : undefined}
+					>
+						{browser.ms}ms
+					</span>
+				</td>
+			);
+		}
+		return (
+			<td>
+				<span className="lat-badge lat-fail" title={browser.error || "Probe failed"}>
+					✕
+				</span>
+			</td>
+		);
 	};
 
 	return (
@@ -358,6 +442,40 @@ export function CustomIpPanel({
 							value={search}
 							onChange={(e) => setSearch(e.target.value)}
 						/>
+						<div className="btn-group">
+							{latencyRun ? (
+								<div className="lat-progress">
+									<div className="lat-progress-track">
+										<div className="lat-progress-fill" style={{ width: `${progressPct}%` }} />
+									</div>
+									<span className="mono">
+										{latencyRun.done}/{latencyRun.total}
+									</span>
+									<button type="button" className="btn btn-sm btn-danger" onClick={onCancelLatency}>
+										<StopIcon />
+										Stop
+									</button>
+								</div>
+							) : (
+								<>
+									<button
+										type="button"
+										className="btn btn-sm"
+										disabled={probeableEntries.length === 0}
+										onClick={() => void onRunBrowserLatency(probeableEntries)}
+										title="Probe visible entries from this browser (domains via HTTPS; IPs via HTTP twin ports when the page is served over http)"
+									>
+										<BoltIcon />
+										Test Visible
+									</button>
+									{hasAnyLatencyResult && (
+										<button type="button" className="btn btn-sm" onClick={onClearLatency}>
+											Clear Results
+										</button>
+									)}
+								</>
+							)}
+						</div>
 						<div className="segmented">
 							{(["all", "ipv4", "ipv6", "domain", "api", "invalid"] as const).map((k) => (
 								<button
@@ -388,7 +506,8 @@ export function CustomIpPanel({
 										<th>Address / URL</th>
 										<th>Port</th>
 										<th>Remark / Status</th>
-										<th style={{ width: 92 }}>Actions</th>
+										<th style={{ width: 92 }}>You</th>
+										<th style={{ width: 128 }}>Actions</th>
 									</tr>
 								</thead>
 								<tbody>
@@ -418,8 +537,20 @@ export function CustomIpPanel({
 													</span>
 												)}
 											</td>
+											{renderLatencyCell(entry)}
 											<td>
 												<div className="btn-group" style={{ gap: 4 }}>
+													{entry.valid && entry.kind !== "api" && (
+														<button
+															type="button"
+															className="btn btn-ghost btn-sm btn-icon"
+															title="Probe latency from this browser"
+															disabled={!!latencyRun}
+															onClick={() => void onRunBrowserLatency([entry])}
+														>
+															<BoltIcon />
+														</button>
+													)}
 													<button
 														type="button"
 														className="btn btn-ghost btn-sm btn-icon"

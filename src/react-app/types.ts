@@ -11,6 +11,8 @@ export interface PreferredIpConfig {
 	carrier: CarrierSetting;
 	defaultApiPort: number;
 	apiTimeoutMs: number;
+	latencyTimeoutMs: number;
+	latencyConcurrency: number;
 	deduplicate: boolean;
 	expandWildcards: boolean;
 	updatedAt: string;
@@ -132,6 +134,42 @@ export interface LogsResponse {
 export interface AuthStatusResponse {
 	authRequired: boolean;
 	authenticated: boolean;
+}
+
+export interface LatencyProbeTarget {
+	address: string;
+	port: number;
+}
+
+export interface LatencyProbeResult {
+	address: string;
+	port: number;
+	ok: boolean;
+	ms?: number;
+	colo?: string;
+	httpStatus?: number;
+	error?: string;
+}
+
+export interface LatencyBatchResponse {
+	startedAt: string;
+	perspective: "worker-edge";
+	timeoutMs: number;
+	concurrency: number;
+	stats: { total: number; ok: number; failed: number };
+	results: LatencyProbeResult[];
+}
+
+/** One row's combined latency state, keyed by `address:port`. */
+export interface LatencyRecord {
+	browser?: LatencyProbeResult & { testedAt: number; warm?: boolean };
+	edge?: LatencyProbeResult & { testedAt: number; warm?: boolean };
+}
+
+export interface LatencyRunState {
+	perspective: "browser" | "edge";
+	done: number;
+	total: number;
 }
 
 export type NavTab =
